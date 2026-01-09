@@ -1,0 +1,137 @@
+-- Serviços
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local localPlayer = Players.LocalPlayer
+
+-- Configurações
+local ESP_COLOR = Color3.fromRGB(0,0,0)
+local ESP_TRANSPARENCY = 0.2
+local NAME_COLOR = Color3.fromRGB(255,255,255)
+local NAME_OUTLINE_COLOR = Color3.fromRGB(0,0,0)
+local NAME_STROKE = 0
+local NAME_FONT = Enum.Font.Arcade
+local BOX_SIZE = Vector3.new(4,7,2.5)
+local NAME_OFFSET = 5
+local UPDATE_INTERVAL = 1 -- Atualiza a cada 1 segundo
+
+-- Pasta pra segurar ESP
+local ESPFolder = Instance.new("Folder")
+ESPFolder.Name = "ESP_FOLDER"
+ESPFolder.Parent = Workspace
+
+-- Tabela de controle
+local ESPs = {}
+
+-- Remove ESP
+local function removeESP(player)
+    if ESPs[player] then
+        for _,v in pairs(ESPs[player]) do
+            if v and v.Parent then
+                v:Destroy()
+            end
+        end
+        ESPs[player] = nil
+    end
+end
+
+-- Cria ESP
+local function createESP(player)
+    if player == localPlayer then return end
+    if ESPs[player] then return end
+
+    local character = player.Character
+    if not character then return end
+
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if not hrp or not humanoid or humanoid.Health <= 0 then return end
+
+    -- BOX
+    local box = Instance.new("BoxHandleAdornment")
+    box.Name = "ESP_BOX"
+    box.Adornee = hrp
+    box.Size = BOX_SIZE
+    box.Color3 = ESP_COLOR
+    box.Transparency = ESP_TRANSPARENCY
+    box.AlwaysOnTop = true
+    box.ZIndex = 10
+    box.Parent = ESPFolder
+
+    -- NOME
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESP_NAME"
+    billboard.Adornee = hrp
+    billboard.Size = UDim2.new(0,140,0,25)
+    billboard.StudsOffset = Vector3.new(0, NAME_OFFSET, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Parent = ESPFolder
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Size = UDim2.new(1,0,1,0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = player.Name
+    nameLabel.TextColor3 = NAME_COLOR
+    nameLabel.TextStrokeColor3 = NAME_OUTLINE_COLOR
+    nameLabel.TextStrokeTransparency = NAME_STROKE
+    nameLabel.TextScaled = true
+    nameLabel.Font = NAME_FONT
+    nameLabel.Parent = billboard
+
+    ESPs[player] = {box, billboard, hrp, humanoid}
+
+    -- Morreu → remove
+    humanoid.Died:Once(function()
+        removeESP(player)
+    end)
+end
+
+-- Atualiza ESPs (a cada 1 segundo)
+task.spawn(function()
+    while true do
+        for player,espData in pairs(ESPs) do
+            local hrp = espData[3]
+            local humanoid = espData[4]
+            if hrp and humanoid and humanoid.Health > 0 then
+                espData[1].Adornee = hrp -- Atualiza box
+                espData[2].Adornee = hrp -- Atualiza nome
+            else
+                removeESP(player)
+            end
+        end
+        task.wait(UPDATE_INTERVAL)
+    end
+end)
+
+-- Monitorar personagens
+local function hookPlayer(player)
+    player.CharacterAdded:Connect(function(character)
+        removeESP(player)
+        local hrp = character:WaitForChild("HumanoidRootPart", 10)
+        local humanoid = character:WaitForChild("Humanoid", 10)
+        if hrp and humanoid then
+            task.wait(0.2) -- buffer anti bug
+            createESP(player)
+        end
+    end)
+end
+
+-- Players atuais
+for _,player in ipairs(Players:GetPlayers()) do
+    hookPlayer(player)
+    if player.Character then
+        task.wait(0.1)
+        createESP(player)
+    end
+end
+
+-- Player entrou
+Players.PlayerAdded:Connect(function(player)
+    hookPlayer(player)
+end)
+
+-- Player saiu
+Players.PlayerRemoving:Connect(function(player)
+    removeESP(player)
+end)
